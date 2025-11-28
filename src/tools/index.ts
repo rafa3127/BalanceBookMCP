@@ -1,4 +1,8 @@
-// Export all tools
-// Will be populated in Phase 2+
-
-export {};
+// Export all tools and handlers
+export {
+  accountTools,
+  handleCreateAccount,
+  handleListAccounts,
+  handleGetAccount,
+  handleDeleteAccount,
+} from './accounts.js';

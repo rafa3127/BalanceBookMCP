@@ -4,6 +4,13 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
+import {
+  accountTools,
+  handleCreateAccount,
+  handleListAccounts,
+  handleGetAccount,
+  handleDeleteAccount,
+} from "./tools/index.js";
 
 // Create the MCP server instance
 const server = new Server(
@@ -18,25 +25,26 @@ const server = new Server(
   }
 );
 
+// Ping tool definition
+const pingTool = {
+  name: "ping",
+  description: "Test connection to the BalanceBook MCP server. Returns a pong response.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      message: {
+        type: "string",
+        description: "Optional message to echo back",
+      },
+    },
+    required: [],
+  },
+};
+
 // Handler: List available tools
 server.setRequestHandler(ListToolsRequestSchema, async () => {
   return {
-    tools: [
-      {
-        name: "ping",
-        description: "Test connection to the BalanceBook MCP server. Returns a pong response.",
-        inputSchema: {
-          type: "object",
-          properties: {
-            message: {
-              type: "string",
-              description: "Optional message to echo back",
-            },
-          },
-          required: [],
-        },
-      },
-    ],
+    tools: [pingTool, ...accountTools],
   };
 });
 
@@ -44,33 +52,58 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name, arguments: args } = request.params;
 
-  switch (name) {
-    case "ping": {
-      const message = (args as { message?: string })?.message;
-      const response = message
-        ? `🏓 Pong! Your message: "${message}"`
-        : "🏓 Pong! BalanceBook MCP server is running.";
+  try {
+    switch (name) {
+      case "ping": {
+        const message = (args as { message?: string })?.message;
+        const response = message
+          ? `🏓 Pong! Your message: "${message}"`
+          : "🏓 Pong! BalanceBook MCP server is running.";
+        return {
+          content: [{ type: "text", text: response }],
+        };
+      }
 
-      return {
-        content: [
-          {
-            type: "text",
-            text: response,
-          },
-        ],
-      };
+      case "create_account": {
+        const result = await handleCreateAccount(args as unknown as Parameters<typeof handleCreateAccount>[0]);
+        return {
+          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+        };
+      }
+
+      case "list_accounts": {
+        const result = await handleListAccounts((args ?? {}) as unknown as Parameters<typeof handleListAccounts>[0]);
+        return {
+          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+        };
+      }
+
+      case "get_account": {
+        const result = await handleGetAccount(args as unknown as Parameters<typeof handleGetAccount>[0]);
+        return {
+          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+        };
+      }
+
+      case "delete_account": {
+        const result = await handleDeleteAccount(args as unknown as Parameters<typeof handleDeleteAccount>[0]);
+        return {
+          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+        };
+      }
+
+      default:
+        return {
+          content: [{ type: "text", text: `Unknown tool: ${name}` }],
+          isError: true,
+        };
     }
-
-    default:
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Unknown tool: ${name}`,
-          },
-        ],
-        isError: true,
-      };
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    return {
+      content: [{ type: "text", text: `Error: ${errorMessage}` }],
+      isError: true,
+    };
   }
 });
 
