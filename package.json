@@ -1,12 +1,36 @@
 {
-  "name": "balancebookmcp",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "name": "balancebook-mcp",
+  "version": "0.1.0",
+  "description": "MCP Server for financial account management using BalanceBookJS",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "balancebook-mcp": "./dist/index.js"
+  },
   "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "start": "node dist/index.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
-  "keywords": [],
+  "keywords": [
+    "mcp",
+    "accounting",
+    "balancebook",
+    "firebase",
+    "double-entry"
+  ],
   "author": "",
-  "license": "ISC"
+  "license": "ISC",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "balance-book-js": "^2.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
 }
