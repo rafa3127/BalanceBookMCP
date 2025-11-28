@@ -10,6 +10,10 @@ import {
   handleListAccounts,
   handleGetAccount,
   handleDeleteAccount,
+  transactionTools,
+  handleCreateTransaction,
+  handleListTransactions,
+  handleGetTransaction,
 } from "./tools/index.js";
 
 // Create the MCP server instance
@@ -44,7 +48,7 @@ const pingTool = {
 // Handler: List available tools
 server.setRequestHandler(ListToolsRequestSchema, async () => {
   return {
-    tools: [pingTool, ...accountTools],
+    tools: [pingTool, ...accountTools, ...transactionTools],
   };
 });
 
@@ -87,6 +91,27 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
       case "delete_account": {
         const result = await handleDeleteAccount(args as unknown as Parameters<typeof handleDeleteAccount>[0]);
+        return {
+          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+        };
+      }
+
+      case "create_transaction": {
+        const result = await handleCreateTransaction(args as unknown as Parameters<typeof handleCreateTransaction>[0]);
+        return {
+          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+        };
+      }
+
+      case "list_transactions": {
+        const result = await handleListTransactions((args ?? {}) as unknown as Parameters<typeof handleListTransactions>[0]);
+        return {
+          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+        };
+      }
+
+      case "get_transaction": {
+        const result = await handleGetTransaction(args as unknown as Parameters<typeof handleGetTransaction>[0]);
         return {
           content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
         };
