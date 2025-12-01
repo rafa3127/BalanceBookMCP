@@ -50,7 +50,7 @@ export const accountTools = [
   },
   {
     name: 'list_accounts',
-    description: 'List all accounts, optionally filtered by type.',
+    description: 'List accounts with optional filters for type, name, and balance.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -58,6 +58,40 @@ export const accountTools = [
           type: 'string',
           enum: ['asset', 'liability', 'equity', 'income', 'expense'],
           description: 'Filter by account type (optional)',
+        },
+        name_contains: {
+          type: 'string',
+          description: 'Filter accounts whose name contains this substring (case-sensitive)',
+        },
+        name_starts_with: {
+          type: 'string',
+          description: 'Filter accounts whose name starts with this prefix',
+        },
+        balance_min: {
+          type: 'number',
+          description: 'Minimum balance (inclusive)',
+        },
+        balance_max: {
+          type: 'number',
+          description: 'Maximum balance (inclusive)',
+        },
+        limit: {
+          type: 'number',
+          description: 'Maximum number of accounts to return',
+        },
+        offset: {
+          type: 'number',
+          description: 'Number of accounts to skip (for pagination)',
+        },
+        order_by: {
+          type: 'string',
+          enum: ['name', 'balance', 'type'],
+          description: 'Field to sort by (default: name)',
+        },
+        order_direction: {
+          type: 'string',
+          enum: ['asc', 'desc'],
+          description: 'Sort direction (default: asc)',
         },
       },
       required: [],
@@ -112,8 +146,8 @@ export async function handleCreateAccount(args: CreateAccountArgs) {
     throw new Error(`Invalid account type: ${type}`);
   }
 
-  // Create the account with initial balance
-  const account = new AccountClass(name, initial_balance);
+  // Create the account with initial balance and currency
+  const account = new AccountClass(name, initial_balance, currency);
   await account.save();
 
   return {
@@ -130,34 +164,117 @@ export async function handleCreateAccount(args: CreateAccountArgs) {
 
 interface ListAccountsArgs {
   type?: AccountType;
+  name_contains?: string;
+  name_starts_with?: string;
+  balance_min?: number;
+  balance_max?: number;
+  limit?: number;
+  offset?: number;
+  order_by?: 'name' | 'balance' | 'type';
+  order_direction?: 'asc' | 'desc';
 }
 
+// Map stored type to our AccountType
+const storedTypeMap: Record<string, AccountType> = {
+  'ASSET': 'asset',
+  'LIABILITY': 'liability',
+  'EQUITY': 'equity',
+  'INCOME': 'income',
+  'EXPENSE': 'expense',
+};
+
+// Map order_by field to actual field path in storage
+const orderByFieldMap: Record<string, string> = {
+  'name': 'name',
+  'balance': 'balance.amount',
+  'type': 'type',
+};
+
 export async function handleListAccounts(args: ListAccountsArgs) {
-  const { type } = args;
+  const {
+    type,
+    name_contains,
+    name_starts_with,
+    balance_min,
+    balance_max,
+    limit,
+    offset,
+    order_by = 'name',
+    order_direction = 'asc',
+  } = args;
 
-  // Get all accounts
-  const allAccounts = await Account.findAll();
+  // Build query filters using IQueryFilters
+  const filters: any = {
+    $where: [],
+    $orderBy: {
+      field: orderByFieldMap[order_by] || 'name',
+      direction: order_direction,
+    },
+  };
 
-  // Filter by type if specified
-  let filteredAccounts = allAccounts;
+  // Add type filter
   if (type) {
-    const AccountClass = accountClassMap[type];
-    if (AccountClass) {
-      filteredAccounts = allAccounts.filter(
-        (acc: InstanceType<typeof Account>) => acc instanceof AccountClass
-      );
-    }
+    filters.$where.push({
+      field: 'type',
+      operator: '==',
+      value: type.toUpperCase(),
+    });
   }
 
+  // Add name filters
+  if (name_starts_with) {
+    filters.$where.push({
+      field: 'name',
+      operator: 'startsWith',
+      value: name_starts_with,
+    });
+  }
+
+  if (name_contains) {
+    filters.$where.push({
+      field: 'name',
+      operator: 'includes',
+      value: name_contains,
+    });
+  }
+
+  // Add balance filters
+  if (balance_min !== undefined) {
+    filters.$where.push({
+      field: 'balance.amount',
+      operator: '>=',
+      value: balance_min,
+    });
+  }
+
+  if (balance_max !== undefined) {
+    filters.$where.push({
+      field: 'balance.amount',
+      operator: '<=',
+      value: balance_max,
+    });
+  }
+
+  // Add pagination
+  if (limit !== undefined) {
+    filters.$limit = limit;
+  }
+
+  if (offset !== undefined) {
+    filters.$offset = offset;
+  }
+
+  // Remove empty $where array
+  if (filters.$where.length === 0) {
+    delete filters.$where;
+  }
+
+  // Query with filters
+  const allAccounts = await Account.findAll(filters);
+
   // Map to response format
-  const accounts = filteredAccounts.map((acc: InstanceType<typeof Account>) => {
-    // Determine type based on instance
-    let accountType: AccountType = 'asset';
-    if (acc instanceof Asset) accountType = 'asset';
-    else if (acc instanceof Liability) accountType = 'liability';
-    else if (acc instanceof Equity) accountType = 'equity';
-    else if (acc instanceof Income) accountType = 'income';
-    else if (acc instanceof Expense) accountType = 'expense';
+  const accounts = allAccounts.map((acc: any) => {
+    const accountType: AccountType = storedTypeMap[acc.type] || 'asset';
 
     return {
       id: acc.id,
@@ -180,18 +297,13 @@ interface GetAccountArgs {
 export async function handleGetAccount(args: GetAccountArgs) {
   const { account_id } = args;
 
-  const account = await Account.findById(account_id);
+  const account = await Account.findById(account_id) as any;
   if (!account) {
     throw new Error(`Account not found: ${account_id}`);
   }
 
-  // Determine type based on instance
-  let accountType: AccountType = 'asset';
-  if (account instanceof Asset) accountType = 'asset';
-  else if (account instanceof Liability) accountType = 'liability';
-  else if (account instanceof Equity) accountType = 'equity';
-  else if (account instanceof Income) accountType = 'income';
-  else if (account instanceof Expense) accountType = 'expense';
+  // Get type from stored data
+  const accountType: AccountType = storedTypeMap[account.type] || 'asset';
 
   return {
     id: account.id,
